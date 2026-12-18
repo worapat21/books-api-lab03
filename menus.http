@@ -1,0 +1,61 @@
+@baseUrl = http://localhost:3000/v1/menus
+
+### 1.1 ดูรายการทั้งหมด + Pagination (200 OK)
+GET {{baseUrl}}?page=1&limit=4
+
+### 1.2 กรองหมวดหมู่และสถานะ (200 OK)
+GET {{baseUrl}}?category=drink&available=true
+
+### 1.3 ค้นหาชื่อเมนู (200 OK)
+GET {{baseUrl}}/search?q=matcha
+
+### 1.4 ดูรายตัวตาม ID (200 OK)
+GET {{baseUrl}}/1
+
+### 1.5 สร้างเมนูใหม่ (200 / 201)
+POST {{baseUrl}}
+Content-Type: application/json
+
+{
+  "name": "Thai Iced Tea",
+  "category": "drink",
+  "price": 60,
+  "available": true,
+  "calories": 210
+}
+
+### 1.6 แก้ไขบางฟิลด์ (200 OK)
+PATCH {{baseUrl}}/1
+Content-Type: application/json
+
+{
+  "price": 70,
+  "available": false
+}
+
+### 1.7 ลบเมนู (204 No Content)
+DELETE {{baseUrl}}/6
+
+### 2.1 ไม่พบ ID (404 Not Found)
+GET {{baseUrl}}/999
+
+### 2.2 ID ไม่ใช่ตัวเลข (400 Bad Request)
+GET {{baseUrl}}/abc
+
+### 2.3 ไม่ระบุ q ใน /search (400 Bad Request)
+GET {{baseUrl}}/search
+
+### 2.4 หมวดหมู่ category ผิด (400 Bad Request)
+GET {{baseUrl}}?category=snack
+
+### 2.5 POST ข้อมูลผิดเงื่อนไข (400 Bad Request)
+POST {{baseUrl}}
+Content-Type: application/json
+
+{
+  "name": "",
+  "category": "snack",
+  "price": -10,
+  "available": "yes",
+  "calories": 9999
+}

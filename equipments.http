@@ -1,0 +1,58 @@
+@host = http://localhost:3000/v1
+
+### 1. ดูรายการอุปกรณ์ทั้งหมด พร้อม Pagination (คาดหวัง 200)
+GET {{host}}/equipments?page=1&limit=4
+
+### 2. กรองตาม type และ status พร้อมกัน (คาดหวัง 200)
+GET {{host}}/equipments?type=laptop&status=available
+
+### 3. ค้นหาชื่ออุปกรณ์แบบไม่แยกตัวพิมพ์ใหญ่-เล็ก (คาดหวัง 200)
+GET {{host}}/equipments/search?q=SONY
+
+### 4. ดูข้อมูลอุปกรณ์รายตัว ID 1 (คาดหวัง 200)
+GET {{host}}/equipments/1
+
+### 5. สร้างรายการอุปกรณ์ใหม่ (คาดหวัง 201)
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "Insta360 X4",
+  "type": "camera",
+  "status": "available",
+  "pricePerDay": 700,
+  "year": 2568
+}
+
+### 6. แก้ไขบางเขตข้อมูล ID 1 (คาดหวัง 200)
+PATCH {{host}}/equipments/1
+Content-Type: application/json
+
+{
+  "status": "borrowed",
+  "pricePerDay": 750
+}
+
+### 7. ลบรายการอุปกรณ์ ID 11 (คาดหวัง 204 และไม่มี Body)
+DELETE {{host}}/equipments/11
+
+### 8. [ข้อมูลผิด 1] กรองด้วย type ที่ไม่อยู่ในรายการ (คาดหวัง 400)
+GET {{host}}/equipments?type=tablet
+
+### 9. [ข้อมูลผิด 2] ส่ง status ที่ไม่อยู่ในรายการ (คาดหวัง 400)
+GET {{host}}/equipments?status=broken
+
+### 10. [ข้อมูลผิด 3] สร้างข้อมูลที่ pricePerDay เกิน 5000 (คาดหวัง 400)
+POST {{host}}/equipments
+Content-Type: application/json
+
+{
+  "name": "Cinema Camera Rig",
+  "type": "camera",
+  "status": "available",
+  "pricePerDay": 9999,
+  "year": 2568
+}
+
+### 11. [ไม่พบข้อมูล] ดึงอุปกรณ์ ID 999 (คาดหวัง 404)
+GET {{host}}/equipments/999
