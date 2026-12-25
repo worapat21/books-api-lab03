@@ -1,61 +1,59 @@
 @baseUrl = http://localhost:3000/v1/menus
 
-### 1.1 ดูรายการทั้งหมด + Pagination (200 OK)
-GET {{baseUrl}}?page=1&limit=4
+### 1. แสดงรายการทั้งหมด (200 OK)
+GET {{baseUrl}}?page=1&limit=5
 
-### 1.2 กรองหมวดหมู่และสถานะ (200 OK)
-GET {{baseUrl}}?category=drink&available=true
+### 2. ค้นหาเมนู (200 OK)
+GET {{baseUrl}}/search?q=ข้าว
 
-### 1.3 ค้นหาชื่อเมนู (200 OK)
-GET {{baseUrl}}/search?q=matcha
-
-### 1.4 ดูรายตัวตาม ID (200 OK)
-GET {{baseUrl}}/1
-
-### 1.5 สร้างเมนูใหม่ (200 / 201)
+### 3. เพิ่มเมนูใหม่พร้อม SKU (201 Created)
+# @name createMenu
 POST {{baseUrl}}
 Content-Type: application/json
 
 {
-  "name": "Thai Iced Tea",
-  "category": "drink",
-  "price": 60,
-  "available": true,
-  "calories": 210
+  "name": "ผัดไทยกุ้งสด",
+  "category": "main",
+  "price": 75,
+  "spicyLevel": 1,
+  "sku": "MENU-001"
 }
 
-### 1.6 แก้ไขบางฟิลด์ (200 OK)
-PATCH {{baseUrl}}/1
+### 4. เพิ่มเมนูซ้ำด้วย SKU เดิม (409 Conflict)
+POST {{baseUrl}}
 Content-Type: application/json
 
 {
-  "price": 70,
-  "available": false
+  "name": "ผัดไทยกุ้งสดซ้ำ",
+  "category": "main",
+  "price": 75,
+  "spicyLevel": 1,
+  "sku": "MENU-001"
 }
 
-### 1.7 ลบเมนู (204 No Content)
-DELETE {{baseUrl}}/6
+### 5. อ่านเมนูที่เพิ่งสร้าง (200 OK)
+GET {{baseUrl}}/{{createMenu.response.body.$.id}}
 
-### 2.1 ไม่พบ ID (404 Not Found)
-GET {{baseUrl}}/999
-
-### 2.2 ID ไม่ใช่ตัวเลข (400 Bad Request)
+### 6. รูปแบบ id ผิด (400 Bad Request)
 GET {{baseUrl}}/abc
 
-### 2.3 ไม่ระบุ q ใน /search (400 Bad Request)
-GET {{baseUrl}}/search
+### 7. ไม่พบรายการ (404 Not Found)
+GET {{baseUrl}}/999
 
-### 2.4 หมวดหมู่ category ผิด (400 Bad Request)
-GET {{baseUrl}}?category=snack
-
-### 2.5 POST ข้อมูลผิดเงื่อนไข (400 Bad Request)
-POST {{baseUrl}}
+### 8. แก้ไขข้อมูลบางฟิลด์ (200 OK)
+PATCH {{baseUrl}}/{{createMenu.response.body.$.id}}
 Content-Type: application/json
 
-{
-  "name": "",
-  "category": "snack",
-  "price": -10,
-  "available": "yes",
-  "calories": 9999
-}
+{ "price": 80 }
+
+### 9. แก้ไขรายการที่ไม่มีอยู่ (404 Not Found)
+PATCH {{baseUrl}}/999
+Content-Type: application/json
+
+{ "price": 80 }
+
+### 10. ลบเมนูที่เพิ่งสร้าง (204 No Content)
+DELETE {{baseUrl}}/{{createMenu.response.body.$.id}}
+
+### 11. ลบซ้ำอีกครั้ง (404 Not Found)
+DELETE {{baseUrl}}/{{createMenu.response.body.$.id}}
