@@ -1,93 +1,126 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma, type Book } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   CreateBookDto,
+  QueryBooksDto,
   UpdateBookDto,
 } from './schemas/book.schema.js';
 
-export interface Book {
-  id: number;
-  title: string;
-  author: string;
-  category: string;
-  price: number;
-  year: number;
-}
-
 @Injectable()
 export class BooksService {
-  private books: Book[] = [
-    { id: 1, title: 'Clean Code', author: 'Robert C. Martin', category: 'programming', price: 450, year: 2551 },
-    { id: 2, title: 'Computer Networking', author: 'James Kurose', category: 'network', price: 520, year: 2555 },
-    { id: 3, title: 'Database System Concepts', author: 'Avi Silberschatz', category: 'database', price: 600, year: 2560 },
-    { id: 4, title: 'Operating System Concepts', author: 'Abraham Silberschatz', category: 'system', price: 550, year: 2558 },
-    { id: 5, title: 'Digital Logic Design', author: 'Morris Mano', category: 'hardware', price: 400, year: 2556 },
-    { id: 6, title: 'Applied Cryptography', author: 'Bruce Schneier', category: 'security', price: 480, year: 2552 },
-    { id: 7, title: 'Artificial Intelligence: A Modern Approach', author: 'Stuart Russell', category: 'ai', price: 750, year: 2563 },
-    { id: 8, title: 'Designing Data-Intensive Applications', author: 'Martin Kleppmann', category: 'database', price: 690, year: 2560 },
-    { id: 9, title: 'Refactoring', author: 'Martin Fowler', category: 'programming', price: 490, year: 2561 },
-    { id: 10, title: 'Computer Organization and Design', author: 'David A. Patterson', category: 'hardware', price: 530, year: 2559 },
-  ];
+  constructor(private readonly prisma: PrismaService) {}
 
-  private nextId = 11;
-
-  findAll(category?: string, page = 1, limit = 10) {
-    const filtered = category
-      ? this.books.filter((b) => b.category === category)
-      : this.books;
-
-    const total = filtered.length;
-    const totalPages = Math.ceil(total / limit) || 1;
-    const start = (page - 1) * limit;
-    const data = filtered.slice(start, start + limit);
-
-    return {
-      data,
-      meta: {
-        page,
-        limit,
-        total,
-        totalPages,
-      },
-    };
+  async findAll({ category, page, limit }: QueryBooksDto) {
+    const where = category ? { category } : {};
+    return this.prisma.$transaction(async (tx) => {
+      const total = await tx.book.count({ where });
+      const totalPages = Math.ceil(total / limit);
+      const data =
+        page > totalPages
+          ? []
+          : await tx.book.findMany({
+              where,
+              skip: (page - 1) * limit,
+              take: limit,
+              orderBy: { id: 'asc' },
+            });
+      return {
+        data: data.map((book) => this.toResponse(book)),
+        meta: { page, limit, total, totalPages },
+      };
+    });
   }
 
-  search(q: string) {
-    const keyword = q.toLowerCase();
-    return this.books.filter(
-      (b) =>
-        b.title.toLowerCase().includes(keyword) ||
-        b.author.toLowerCase().includes(keyword),
-    );
+  async search(keyword: string) {
+    const needle = keyword.toLowerCase();
+    const rows = await this.prisma.$queryRaw<Book[]>`
+      SELECT id, title, author, category, price, year, isbn, stock, createdAt
+      FROM books
+      WHERE LOCATE(
+        CAST(${needle} AS BINARY),
+        CAST(LOWER(CONCAT(title, ' ', author)) AS BINARY)
+      ) > 0
+      ORDER BY id ASC
+    `;
+    return rows.map((book) => this.toResponse(book));
   }
 
-  findOne(id: number) {
-    const book = this.books.find((b) => b.id === id);
-    if (!book) {
-      throw new NotFoundException(`ไม่พบหนังสือรหัส ${id}`);
+  async findOne(id: number) {
+    const book = await this.prisma.book.findUnique({ where: { id } });
+    if (!book) throw new NotFoundException(`ไม่พบหนังสือรหัส ${id}`);
+    return this.toResponse(book);
+  }
+
+  async create(data: CreateBookDto) {
+    try {
+      const book = await this.prisma.book.create({ data });
+      return this.toResponse(book);
+    } catch (error) {
+      throw this.toHttpError(error);
     }
-    return book;
   }
 
-  create(dto: CreateBookDto) {
-    const newBook: Book = {
-      id: this.nextId++,
-      ...dto,
-    };
-    this.books.push(newBook);
-    return newBook;
-  }
-
-  update(id: number, dto: UpdateBookDto) {
-    const book = this.findOne(id);
-    Object.assign(book, dto);
-    return book;
-  }
-
-  remove(id: number): void {
-    const index = this.books.findIndex((b) => b.id === id);
-    if (index === -1) {
-      throw new NotFoundException(`ไม่พบหนังสือรหัส ${id}`);
+  async update(id: number, data: UpdateBookDto) {
+    try {
+      const book = await this.prisma.book.update({ where: { id }, data });
+      return this.toResponse(book);
+    } catch (error) {
+      throw this.toHttpError(error, id);
     }
-    this.books.splice(index, 1);
+  }
+
+  async remove(id: number): Promise<void> {
+    try {
+      await this.prisma.book.delete({ where: { id } });
+    } catch (error) {
+      throw this.toHttpError(error, id);
+    }
+  }
+
+  private toResponse(book: Book) {
+    return { ...book, price: book.price.toNumber() };
+  }
+
+  private toHttpError(error: unknown, id?: number): unknown {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+      return error;
+    }
+
+    if (error.code === 'P2025' && id !== undefined) {
+      return new NotFoundException(`ไม่พบหนังสือรหัส ${id}`);
+    }
+
+    if (error.code === 'P2002') {
+      return new ConflictException({
+        statusCode: 409,
+        message: 'ข้อมูลซ้ำกับรายการที่มีอยู่แล้ว',
+        errors: [{ field: 'isbn', message: 'ISBN นี้ถูกใช้ไปแล้ว' }],
+      });
+    }
+
+    if (error.code === 'P2000') {
+      const details = error.meta?.driverAdapterError as
+        | { cause?: { column?: string } }
+        | undefined;
+      const column = details?.cause?.column ?? error.meta?.column_name;
+      return new BadRequestException({
+        statusCode: 400,
+        message: 'ข้อมูลที่ส่งมาไม่ถูกต้อง',
+        errors: [
+          {
+            field: typeof column === 'string' ? column : 'body',
+            message: 'ข้อความยาวเกินขนาดที่ฐานข้อมูลรับได้',
+          },
+        ],
+      });
+    }
+
+    return error;
   }
 }

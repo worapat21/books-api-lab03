@@ -1,73 +1,115 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { menus } from './menus.data.js';
-import type { MenuItem, MenuCategory } from './menus.data.js';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateMenuDto, UpdateMenuDto } from './schemas/menu.schema.js';
+import type { MenuCategory } from './menus.data.js';
 
 @Injectable()
 export class MenusService {
-  private items: MenuItem[] = [...menus];
+  constructor(private readonly prisma: PrismaService) {}
 
-  findAll(
+  private formatMenu<T extends { price: unknown }>(menu: T) {
+    return {
+      ...menu,
+      price: Number(menu.price),
+    };
+  }
+
+  private handlePrismaError(error: unknown, id?: number): never {
+    const code = (error as { code?: string })?.code;
+    if (code === 'P2002') {
+      throw new ConflictException({
+        statusCode: 409,
+        message: 'ข้อมูลซ้ำกับรายการที่มีอยู่แล้ว',
+        errors: [
+          {
+            field: 'sku',
+            message: 'SKU นี้ถูกใช้ไปแล้ว',
+          },
+        ],
+      });
+    }
+    if (code === 'P2025') {
+      throw new NotFoundException(`ไม่พบรายการอาหารรหัส ${id ?? ''}`.trim());
+    }
+    throw error;
+  }
+
+  async findAll(
     category?: MenuCategory,
     maxPrice?: number,
     page = 1,
     limit = 10,
   ) {
-    let filtered = [...this.items];
+    const where: Record<string, unknown> = {};
     if (category !== undefined) {
-      filtered = filtered.filter((m) => m.category === category);
+      where.category = category;
     }
     if (maxPrice !== undefined) {
-      filtered = filtered.filter((m) => m.price <= maxPrice);
+      where.price = { lte: maxPrice };
     }
-    const total = filtered.length;
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.menu.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.menu.count({ where }),
+    ]);
+
     const totalPages = Math.max(1, Math.ceil(total / limit));
-    const start = (page - 1) * limit;
-    const data = filtered.slice(start, start + limit);
     return {
-      data,
+      data: items.map((item) => this.formatMenu(item)),
       meta: { page, limit, total, totalPages },
     };
   }
 
-  search(q: string): MenuItem[] {
-    const keyword = q.trim().toLowerCase();
-    return this.items.filter(
-      (m) =>
-        m.name.toLowerCase().includes(keyword) ||
-        (m.shop ?? '').toLowerCase().includes(keyword),
-    );
+  async search(q: string) {
+    const keyword = q.trim();
+    const items = await this.prisma.menu.findMany({
+      where: {
+        name: { contains: keyword },
+      },
+      orderBy: { id: 'asc' },
+    });
+    return items.map((item) => this.formatMenu(item));
   }
 
-  findOne(id: number): MenuItem {
-    const found = this.items.find((m) => m.id === id);
+  async findOne(id: number) {
+    const found = await this.prisma.menu.findUnique({ where: { id } });
     if (!found) {
       throw new NotFoundException(`ไม่พบรายการอาหารรหัส ${id}`);
     }
-    return found;
+    return this.formatMenu(found);
   }
 
-  create(dto: CreateMenuDto): MenuItem {
-    const nextId =
-      this.items.length > 0 ? Math.max(...this.items.map((m) => m.id)) + 1 : 1;
-    const created = {
-      id: nextId,
-      name: dto.name.trim(),
-      shop: dto.shop.trim(),
-      category: dto.category,
-      price: dto.price,
-      spicyLevel: dto.spicyLevel,
-    } as MenuItem;
-    this.items.push(created);
-    return created;
+  async create(dto: CreateMenuDto) {
+    try {
+      const created = await this.prisma.menu.create({
+        data: {
+          name: dto.name.trim(),
+          category: dto.category,
+          price: dto.price,
+          spicyLevel: dto.spicyLevel,
+          sku: dto.sku ?? null,
+        },
+      });
+      return this.formatMenu(created);
+    } catch (error) {
+      this.handlePrismaError(error);
+    }
   }
 
-  update(id: number, dto: UpdateMenuDto): MenuItem {
-    const current = this.findOne(id);
-    const nextCategory = (dto.category ?? current.category) as string;
-    const currentRecord = current as unknown as Record<string, unknown>;
-    const nextSpicy =
-      dto.spicyLevel ?? (typeof currentRecord.spicyLevel === 'number' ? currentRecord.spicyLevel : 0);
+  async update(id: number, dto: UpdateMenuDto) {
+    const current = await this.findOne(id);
+    const nextCategory = dto.category ?? current.category;
+    const nextSpicy = dto.spicyLevel ?? current.spicyLevel;
 
     if (
       (nextCategory === 'drink' || nextCategory === 'dessert') &&
@@ -86,20 +128,28 @@ export class MenusService {
       });
     }
 
-    if (dto.name !== undefined) current.name = dto.name.trim();
-    if (dto.shop !== undefined) currentRecord.shop = dto.shop.trim();
-    if (dto.category !== undefined) current.category = dto.category as MenuCategory;
-    if (dto.price !== undefined) current.price = dto.price;
-    if (dto.spicyLevel !== undefined) currentRecord.spicyLevel = dto.spicyLevel;
-
-    return current;
+    try {
+      const updated = await this.prisma.menu.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined && { name: dto.name.trim() }),
+          ...(dto.category !== undefined && { category: dto.category }),
+          ...(dto.price !== undefined && { price: dto.price }),
+          ...(dto.spicyLevel !== undefined && { spicyLevel: dto.spicyLevel }),
+          ...(dto.sku !== undefined && { sku: dto.sku }),
+        },
+      });
+      return this.formatMenu(updated);
+    } catch (error) {
+      this.handlePrismaError(error, id);
+    }
   }
 
-  remove(id: number): void {
-    const idx = this.items.findIndex((m) => m.id === id);
-    if (idx === -1) {
-      throw new NotFoundException(`ไม่พบรายการอาหารรหัส ${id}`);
+  async remove(id: number): Promise<void> {
+    try {
+      await this.prisma.menu.delete({ where: { id } });
+    } catch (error) {
+      this.handlePrismaError(error, id);
     }
-    this.items.splice(idx, 1);
   }
 }

@@ -1,29 +1,32 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Patch,
-  Delete,
-  Param,
-  Query,
   Body,
-  ParseIntPipe,
+  Controller,
+  Delete,
+  Get,
   HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
 } from '@nestjs/common';
-import { MenusService } from './menus.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { MenusService } from './menus.service.js';
 import {
   CreateMenuSchema,
-  UpdateMenuSchema,
+  MenuIdSchema,
   QueryMenusSchema,
   SearchMenusSchema,
-  type CreateMenuDto,
-  type UpdateMenuDto,
-  type QueryMenusDto,
-  type SearchMenusDto,
+  UpdateMenuSchema,
+} from './schemas/menu.schema.js';
+import type {
+  CreateMenuDto,
+  QueryMenusDto,
+  SearchMenusDto,
+  UpdateMenuDto,
 } from './schemas/menu.schema.js';
 
-@Controller({ path: 'menus', version: '1' })
+@Controller('v1/menus')
 export class MenusController {
   constructor(private readonly menusService: MenusService) {}
 
@@ -43,30 +46,31 @@ export class MenusController {
   search(
     @Query(new ZodValidationPipe(SearchMenusSchema)) query: SearchMenusDto,
   ) {
-    return { data: this.menusService.search(query.q) };
+    return this.menusService.search(query.q);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
+  findOne(@Param('id', new ZodValidationPipe(MenuIdSchema)) id: number) {
     return this.menusService.findOne(id);
   }
 
   @Post()
-  create(@Body(new ZodValidationPipe(CreateMenuSchema)) dto: CreateMenuDto) {
-    return this.menusService.create(dto);
+  @HttpCode(HttpStatus.CREATED)
+  create(@Body(new ZodValidationPipe(CreateMenuSchema)) body: CreateMenuDto) {
+    return this.menusService.create(body);
   }
 
   @Patch(':id')
   update(
-    @Param('id', ParseIntPipe) id: number,
-    @Body(new ZodValidationPipe(UpdateMenuSchema)) dto: UpdateMenuDto,
+    @Param('id', new ZodValidationPipe(MenuIdSchema)) id: number,
+    @Body(new ZodValidationPipe(UpdateMenuSchema)) body: UpdateMenuDto,
   ) {
-    return this.menusService.update(id, dto);
+    return this.menusService.update(id, body);
   }
 
   @Delete(':id')
-  @HttpCode(204)
-  remove(@Param('id', ParseIntPipe) id: number): void {
-    this.menusService.remove(id);
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@Param('id', new ZodValidationPipe(MenuIdSchema)) id: number) {
+    return this.menusService.remove(id);
   }
 }

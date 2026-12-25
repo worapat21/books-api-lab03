@@ -8,6 +8,12 @@ export const MenuCategorySchema = z.enum([
   'dessert',
 ]);
 
+// 1.1 กฎตรวจพารามิเตอร์ :id (GET/PATCH/DELETE /v1/menus/:id)
+export const MenuIdSchema = z.coerce
+  .number({ error: 'id ต้องเป็นจำนวนเต็ม' })
+  .int('id ต้องเป็นจำนวนเต็ม')
+  .positive('id ต้องมากกว่า 0');
+
 // 2. โครงสร้างพื้นฐานของเมนูอาหาร
 const BaseMenuSchema = z.object({
   name: z
@@ -19,7 +25,8 @@ const BaseMenuSchema = z.object({
     .string()
     .trim()
     .min(1, 'ต้องระบุชื่อร้านค้า')
-    .max(60, 'ชื่อร้านค้าต้องไม่เกิน 60 อักขระ'),
+    .max(60, 'ชื่อร้านค้าต้องไม่เกิน 60 อักขระ')
+    .optional(), // เปลี่ยนเป็น optional เพื่อให้ยิงทดสอบแบบไม่ส่ง shop ได้ (เนื่องจากในตาราง MySQL ไม่มีคอลัมน์ shop)
   category: MenuCategorySchema,
   price: z
     .number()
@@ -31,6 +38,13 @@ const BaseMenuSchema = z.object({
     .int('ระดับความเผ็ดต้องเป็นจำนวนเต็ม')
     .min(0, 'ระดับความเผ็ดต้องอยู่ระหว่าง 0 ถึง 5')
     .max(5, 'ระดับความเผ็ดต้องอยู่ระหว่าง 0 ถึง 5'),
+  sku: z
+    .string()
+    .trim()
+    .min(1, 'ต้องระบุรหัส SKU')
+    .max(20, 'รหัส SKU ต้องไม่เกิน 20 อักขระ')
+    .nullable()
+    .optional(),
 });
 
 // 3. กฎตอนเพิ่มเมนูใหม่ (POST) + กฎข้ามเขตข้อมูล (.refine)
